@@ -96,6 +96,9 @@ def test_feedback_personalizes_assistant_and_daily_tasks(client, monkeypatch):
     token = register(client)
     assert onboard(client, token).status_code == 201
     assert client.post("/api/roadmap/generate", headers=auth(token), json={}).status_code == 200
+    initial_tasks = client.post("/api/tasks/generate", headers=auth(token), json={})
+    assert initial_tasks.status_code == 201
+    assert len(initial_tasks.get_json()["tasks"]) == 2
     first_feedback = client.post("/api/feedback", headers=auth(token), json={
         "category": "Too lengthy",
         "content": "Please make the lessons shorter.",
@@ -114,7 +117,7 @@ def test_feedback_personalizes_assistant_and_daily_tasks(client, monkeypatch):
     assert "step-by-step guidance" in answer.get_json()["reply"]
 
     generated = client.post("/api/tasks/generate", headers=auth(token), json={})
-    assert generated.status_code == 201
+    assert generated.status_code == 200
     body = generated.get_json()
     assert len(body["tasks"]) == 3
     assert all(task["duration_minutes"] <= 15 for task in body["tasks"])

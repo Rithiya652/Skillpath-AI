@@ -12,7 +12,17 @@ async function api(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(API + path, {...options, headers});
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Request failed");
+  if (!response.ok) {
+    if (response.status === 401 && token) {
+      token = null;
+      localStorage.removeItem("skillpath_token");
+      localStorage.removeItem("skillpath_user");
+      $("#publicActions").classList.remove("hidden");
+      $("#appActions").classList.add("hidden");
+      showView("login");
+    }
+    throw new Error(data.error || "Request failed");
+  }
   return data;
 }
 

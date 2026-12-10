@@ -184,13 +184,17 @@ def generate_roadmap(profile, assessment=None, feedback=None):
         adaptations.append("more practical examples and practice")
     if "Too difficult" in feedback_categories:
         adaptations.append("smaller tasks with a gentler difficulty progression")
-    if not adaptations:
-        adaptations.append("feedback can be used to adjust lesson length, practice, and difficulty")
 
     note = f"Personalized for your {level} level, {domain} goal, and {hours} daily study time."
     if weak:
         note += f" Assessment focus: {', '.join(weak)}."
-    note += " Future activities will use " + ", ".join(adaptations) + "."
+    if adaptations:
+        note += " Future activities will use " + ", ".join(adaptations) + "."
+    else:
+        note += (
+            " Future activities can be adjusted based on your feedback about lesson "
+            "length, practice, and difficulty."
+        )
     return {
         "goal": goal,
         "domain": domain,

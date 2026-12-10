@@ -318,15 +318,12 @@ def generate_daily_tasks():
         "source": "roadmap",
         "scheduled_for": today,
     }).sort("created_at", 1))
-    if existing:
-        return jsonify({
-            "tasks": serialize(existing),
-            "message": "Today's roadmap tasks are already generated.",
-        })
-
     feedback = list(database.feedback.find(
         {"user_id": request_user_id()}
     ).sort("created_at", -1).limit(10))
+    feedback_count = database.feedback.count_documents(
+        {"user_id": request_user_id()}
+    )
     categories = {item.get("category") for item in feedback}
     preference = database.user_memories.find_one({
         "user_id": request_user_id(),
@@ -373,6 +370,80 @@ def generate_daily_tasks():
         topics = ["Review a key concept from your learning roadmap"]
 
     now = utcnow()
+    if existing:
+        recorded_feedback_count = max(
+            (task.get("feedback_count_at_generation", 0) for task in existing),
+            default=0,
+        )
+        if feedback_count <= recorded_feedback_count:
+            return jsonify({
+                "tasks": serialize(existing),
+                "message": "Today's roadmap tasks are already up to date.",
+            })
+
+        updated_tasks = []
+        for task in existing:
+            objective = task.get("learning_objective") or task["title"]
+            updates = {
+                "feedback_count_at_generation": feedback_count,
+                "adaptations": adaptations,
+                "updated_at": now,
+            }
+            if task.get("status") == "todo":
+                updates.update({
+                    "duration_minutes": duration,
+                    "difficulty": "beginner" if needs_easier else profile.get(
+                        "current_skill_level", "beginner"
+                    ),
+                    "title": f"Practice {objective}" if wants_practice else task["title"],
+                    "description": (
+                        f"Spend about {duration} minutes working on {objective.lower()}."
+                        + (" Use a hands-on example and try one variation yourself."
+                           if wants_practice else "")
+                        + (" Complete one small step at a time before increasing difficulty."
+                           if needs_easier else "")
+                    ),
+                })
+            database.daily_tasks.update_one(
+                {"_id": task["_id"], "user_id": request_user_id()},
+                {"$set": updates},
+            )
+            updated_tasks.append(database.daily_tasks.find_one({"_id": task["_id"]}))
+
+        if wants_practice and len(updated_tasks) < task_count:
+            topic = topics[len(updated_tasks) % len(topics)]
+            extra_task = {
+                "user_id": request_user_id(),
+                "title": f"Practice {topic}",
+                "description": (
+                    f"Spend about {duration} minutes applying {topic.lower()} "
+                    "in a hands-on example and try one variation yourself."
+                ),
+                "learning_objective": topic,
+                "duration_minutes": duration,
+                "difficulty": "beginner" if needs_easier else profile.get(
+                    "current_skill_level", "beginner"
+                ),
+                "stage": stage.get("title", "Fundamentals"),
+                "status": "todo",
+                "reason": "",
+                "source": "roadmap",
+                "scheduled_for": today,
+                "adaptations": adaptations,
+                "feedback_count_at_generation": feedback_count,
+                "created_at": now,
+                "updated_at": now,
+            }
+            extra_task["_id"] = database.daily_tasks.insert_one(extra_task).inserted_id
+            updated_tasks.append(extra_task)
+        return jsonify({
+            "tasks": serialize(updated_tasks),
+            "message": (
+                "Today's pending tasks were adjusted to reflect your feedback"
+                + (f": {', '.join(adaptations)}." if adaptations else ".")
+            ),
+        })
+
     tasks = []
     for index in range(task_count):
         topic = topics[index % len(topics)]
@@ -402,6 +473,7 @@ def generate_daily_tasks():
             "source": "roadmap",
             "scheduled_for": today,
             "adaptations": adaptations,
+            "feedback_count_at_generation": feedback_count,
             "created_at": now,
             "updated_at": now,
         }
