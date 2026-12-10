@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 
 from pymongo import MongoClient
@@ -12,7 +13,8 @@ def utcnow():
 
 
 try:
-    client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=8000)
+    timeout_ms = int(os.getenv("MONGODB_SERVER_SELECTION_TIMEOUT_MS", "8000"))
+    client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=timeout_ms)
     client.admin.command("ping")
     database = client[MONGODB_DB]
     using_mongomock = False

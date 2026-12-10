@@ -1,7 +1,9 @@
 {
-  "name": "skillpath-ai-backend",
+  "name": "skillpath-ai-api",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "py app.py"
+    "start": "py app.py",
+    "test": "py -m pytest -q"
   }
 }

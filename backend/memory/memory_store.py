@@ -43,9 +43,15 @@ class MemoryStore:
     def relevant(self, user_id, query):
         words = {word.lower() for word in query.split() if len(word) > 2}
         memories = self.list(user_id)
-        relevant = []
+        persistent = []
+        matches = []
         for memory in memories:
             text = f"{memory['key']} {memory['value']}".lower()
-            if not words or any(word in text for word in words):
-                relevant.append(memory)
-        return relevant[:12]
+            if memory.get("category") in {"goal", "preference", "feedback", "skill"}:
+                persistent.append(memory)
+            elif not words or any(word in text for word in words):
+                matches.append(memory)
+        included = {memory["_id"] for memory in persistent}
+        return (persistent + [
+            memory for memory in matches if memory["_id"] not in included
+        ])[:12]

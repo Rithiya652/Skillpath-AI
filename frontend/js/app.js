@@ -2,6 +2,7 @@ const API = "/api";
 let token = localStorage.getItem("skillpath_token");
 let authMode = "login";
 let currentProfile = null;
+let assessmentChart = null;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -98,18 +99,67 @@ async function loadDashboard() {
       api("/assessment/results"),
     ]);
     const completed = tasks.tasks.filter((task) => task.status === "completed").length;
+    const progress = tasks.tasks.length ? Math.round((completed / tasks.tasks.length) * 100) : 0;
     $("#completedCount").textContent = completed;
     $("#memoryCount").textContent = memories.memories.length;
     $("#latestScore").textContent = assessment.results[0] ? `${assessment.results[0].score}%` : "—";
-    $("#heroProgress").textContent = `${completed ? Math.min(completed * 20, 100) : 0}%`;
-    $("#heroProgressBar").style.width = `${completed ? Math.min(completed * 20, 100) : 0}%`;
+    $("#heroProgress").textContent = `${progress}%`;
+    $("#heroProgressBar").style.width = `${progress}%`;
+    $("#progressSummary").textContent = tasks.tasks.length
+      ? `${completed} of ${tasks.tasks.length} tasks completed.`
+      : "Generate daily tasks from your roadmap to start tracking progress.";
     const recent = tasks.tasks.slice(0, 5);
     $("#dashboardTasks").innerHTML = recent.length
       ? recent.map((task) => `<div class="task-card"><div><b>${escapeHtml(task.title)}</b><p>${escapeHtml(task.description || "Learning task")}</p></div><span class="tag">${escapeHtml(task.status)}</span></div>`).join("")
       : "<p>No tasks yet. Open Daily Tasks to add one.</p>";
+    renderAssessmentChart(assessment.results);
   } catch (error) {
     toast(error.message);
   }
+}
+
+function renderAssessmentChart(results) {
+  const canvas = $("#assessmentChart");
+  const fallback = $("#assessmentChartFallback");
+  if (!results.length) {
+    if (assessmentChart) assessmentChart.destroy();
+    assessmentChart = null;
+    canvas.classList.add("hidden");
+    fallback.classList.remove("hidden");
+    fallback.textContent = "Complete an assessment to see your scores here.";
+    return;
+  }
+  const ordered = [...results].reverse();
+  if (!window.Chart) {
+    canvas.classList.add("hidden");
+    fallback.classList.remove("hidden");
+    fallback.textContent = `Assessment scores: ${ordered.map((item) => `${item.score}%`).join(", ")}`;
+    return;
+  }
+  canvas.classList.remove("hidden");
+  fallback.classList.add("hidden");
+  if (assessmentChart) assessmentChart.destroy();
+  assessmentChart = new Chart(canvas, {
+    type: "line",
+    data: {
+      labels: ordered.map((item) => new Date(item.created_at).toLocaleDateString()),
+      datasets: [{
+        label: "Assessment score",
+        data: ordered.map((item) => item.score),
+        borderColor: "#315ee7",
+        backgroundColor: "rgba(49, 94, 231, .12)",
+        pointBackgroundColor: "#315ee7",
+        fill: true,
+        tension: .3,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {y: {min: 0, max: 100, ticks: {callback: (value) => `${value}%`}}},
+      plugins: {legend: {display: false}},
+    },
+  });
 }
 
 function showAppPage(name) {
@@ -142,10 +192,16 @@ $("#onboardingForm").addEventListener("submit", async (event) => {
 async function loadChat() {
   try {
     const data = await api("/assistant/history");
-    $("#chatMessages").innerHTML = data.history.map((turn) =>
-      `<div class="message ${turn.role}">${escapeHtml(turn.content)}</div>`
-    ).join("") || '<div class="message assistant">Hi! What would you like to achieve, and how much do you already know about the subject?</div>';
+    $("#chatMessages").innerHTML = data.history.map((turn) => {
+      const provider = turn.provider ? `<small class="provider-label">${providerLabel(turn.provider)}</small>` : "";
+      return `<div class="message ${turn.role}">${escapeHtml(turn.content)}${provider}</div>`;
+    }).join("") || '<div class="message assistant">Hi! What would you like to achieve, and how much do you already know about the subject?</div>';
+    $("#chatMessages").scrollTop = $("#chatMessages").scrollHeight;
   } catch (error) { toast(error.message); }
+}
+
+function providerLabel(provider) {
+  return provider === "openai" ? "OpenAI response" : "Built-in local guidance";
 }
 
 $("#chatForm").addEventListener("submit", async (event) => {
@@ -157,7 +213,10 @@ $("#chatForm").addEventListener("submit", async (event) => {
   input.value = "";
   try {
     const data = await api("/assistant/chat", {method: "POST", body: JSON.stringify({message})});
-    $("#chatMessages").insertAdjacentHTML("beforeend", `<div class="message assistant">${escapeHtml(data.reply)}</div>`);
+    $("#chatMessages").insertAdjacentHTML("beforeend", `<div class="message assistant">${escapeHtml(data.reply)}<small class="provider-label">${providerLabel(data.provider)}</small></div>`);
+    $("#assistantProviderStatus").textContent = data.provider === "openai"
+      ? "This response came from OpenAI."
+      : "This response came from built-in local guidance. Configure OPENAI_API_KEY to enable OpenAI responses.";
     $("#chatMessages").scrollTop = $("#chatMessages").scrollHeight;
   } catch (error) { toast(error.message); }
 });
@@ -190,8 +249,12 @@ $("#generateRoadmap").addEventListener("click", async () => {
 async function loadTasks() {
   try {
     const data = await api("/tasks");
+    const adapted = data.tasks.find((task) => task.adaptations && task.adaptations.length);
+    $("#taskAdaptation").textContent = adapted
+      ? `Today's activities reflect your feedback: ${adapted.adaptations.join(", ")}.`
+      : "";
     $("#taskList").innerHTML = data.tasks.length ? data.tasks.map((task) =>
-      `<article class="task-card"><div><span class="tag">${escapeHtml(task.stage)}</span><h3>${escapeHtml(task.title)}</h3><p>${escapeHtml(task.description || "")}</p></div><div class="task-actions">
+      `<article class="task-card"><div><span class="tag">${escapeHtml(task.stage)} · ${task.duration_minutes} min</span><h3>${escapeHtml(task.title)}</h3><p>${escapeHtml(task.description || "")}</p><small class="muted">${escapeHtml(task.status)}</small></div><div class="task-actions">
       <button class="btn" data-task-action="started" data-task-id="${task._id}">Start</button>
       <button class="btn primary" data-task-action="completed" data-task-id="${task._id}">Complete</button>
       <button class="btn" data-task-action="skipped" data-task-id="${task._id}">Skip</button>
@@ -202,13 +265,24 @@ async function loadTasks() {
 }
 
 async function updateTask(id, status) {
+  const reason = status === "skipped" ? prompt("Why are you skipping this task?") : "";
+  if (status === "skipped" && !reason?.trim()) return;
   try {
-    await api(`/tasks/${id}`, {method:"PUT", body:JSON.stringify({status, reason: status === "skipped" ? "Skipped from dashboard" : ""})});
+    await api(`/tasks/${id}`, {method:"PUT", body:JSON.stringify({status, reason})});
     toast(status === "completed" ? "Task completed and progress saved" : `Task marked ${status}`);
     await loadTasks();
     await loadDashboard();
   } catch (error) { toast(error.message); }
 }
+
+$("#generateTasks").addEventListener("click", async () => {
+  try {
+    const data = await api("/tasks/generate", {method:"POST", body:"{}"});
+    toast(data.message);
+    await loadTasks();
+    await loadDashboard();
+  } catch (error) { toast(error.message); }
+});
 
 $("#addTask").addEventListener("click", async () => {
   const title = prompt("Task title");
@@ -217,6 +291,7 @@ $("#addTask").addEventListener("click", async () => {
     await api("/tasks", {method:"POST", body:JSON.stringify({title, description:"A focused 20-minute learning activity", duration_minutes:20, difficulty:"beginner"})});
     toast("Task added");
     await loadTasks();
+    await loadDashboard();
   } catch (error) { toast(error.message); }
 });
 
@@ -247,6 +322,7 @@ async function submitAssessment() {
   try {
     const data = await api("/assessment/submit", {method:"POST", body:JSON.stringify({answers})});
     $("#assessmentContent").innerHTML = `<h3>${data.result.score}% — ${escapeHtml(data.result.skill_level)}</h3><p>${escapeHtml(data.recommendation)}</p><p><b>Weak areas:</b> ${data.result.weak_areas.join(", ") || "None identified"}</p>`;
+    await loadDashboard();
   } catch (error) { toast(error.message); }
 }
 
@@ -284,10 +360,11 @@ $("#feedbackForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
   try {
-    await api("/feedback", {method:"POST", body:JSON.stringify(data)});
-    toast("Feedback saved and preferences updated");
+    const result = await api("/feedback", {method:"POST", body:JSON.stringify(data)});
+    toast(result.adaptations.length ? result.adaptations.join(" ") : "Feedback saved");
     event.target.reset();
     await loadFeedback();
+    await loadDashboard();
   } catch (error) { toast(error.message); }
 });
 
@@ -314,14 +391,27 @@ async function loadComparison() {
   try {
     const data = await api("/demo/comparison");
     if (!data.comparison) {
-      $("#comparison").innerHTML = '<div class="panel">Capture Session 1, then Session 5 after creating memories and completing tasks.</div>';
+      $("#comparison").innerHTML = `<div class="panel">${escapeHtml(data.message || "Capture Session 1 and Session 5 to compare your progress.")}</div>`;
       return;
     }
     const c = data.comparison;
+    const renderSnapshot = (label, session) => `
+      <article class="compare-card">
+        <span class="eyebrow">${label}</span>
+        <h3>${session.memory_count} memories</h3>
+        <p>${session.completed_tasks} of ${session.total_tasks} tasks complete</p>
+        <p>${session.feedback_count} feedback items</p>
+        <p>Assessment: ${session.assessment_score == null ? "Not taken" : `${session.assessment_score}%`}</p>
+        <b>Feedback</b>
+        <ul>${session.feedback.length ? session.feedback.map((item) => `<li>${escapeHtml(item.category)}: ${escapeHtml(item.content)}</li>`).join("") : "<li>No feedback recorded</li>"}</ul>
+      </article>`;
     $("#comparison").innerHTML = `
-      <article class="compare-card"><span class="eyebrow">SESSION 1</span><h3>${c.session_1.memory_count} memories</h3><p>${c.session_1.completed_tasks} completed tasks</p></article>
-      <article class="compare-card"><span class="eyebrow">SESSION 5</span><h3>${c.session_5.memory_count} memories</h3><p>${c.session_5.completed_tasks} completed tasks</p></article>
-      <article class="panel" style="grid-column:1/-1"><b>What changed</b><p>${escapeHtml(c.what_changed)}</p></article>`;
+      ${renderSnapshot("SESSION 1", c.session_1)}
+      ${renderSnapshot("SESSION 5", c.session_5)}
+      <article class="panel comparison-summary"><b>What changed</b><p>${escapeHtml(c.what_changed)}</p>
+        <b>Adaptations applied to later guidance</b>
+        <ul>${c.changes_applied.map((change) => `<li>${escapeHtml(change)}</li>`).join("")}</ul>
+      </article>`;
   } catch (error) { toast(error.message); }
 }
 

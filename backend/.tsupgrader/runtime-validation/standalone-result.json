@@ -1,0 +1,102 @@
+{
+  "planHash": "4a5c5b9cf14f3f09b63c601ee86c0cd52175e69fb2eceecc1c769f537bbb4a08",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-10T09:37:26.3406925Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "backend-tests",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "....                                                                     [100%]\r\n4 passed in 3.23s\r\n",
+        "durationMs": 9802,
+        "testResults": {
+          "testFramework": "unknown",
+          "runnerDetectedFrom": "none",
+          "testsTotal": 0,
+          "testsPassed": 0,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": true
+        }
+      },
+      {
+        "name": "source-app-health",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n{\u0022database\u0022:\u0022mongo\u0022,\u0022status\u0022:\u0022ok\u0022}\n\n--- server output ---\n * Serving Flask app \u0027app\u0027\r\n * Debug mode: off\r\nWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.\r\n * Running on http://127.0.0.1:5000\r\nPress CTRL\u002BC to quit\r\n127.0.0.1 - - [10/Dec/2026 15:07:26] \u0022GET /api/health HTTP/1.1\u0022 200 -\r\n",
+        "durationMs": 3153
+      }
+    ],
+    "executions": [
+      {
+        "source": "backend-tests",
+        "resolvedExecutable": "C:\\windows\\py.EXE",
+        "args": [
+          "-m",
+          "pytest",
+          "-q"
+        ],
+        "cwd": "C:\\New folder\\backend",
+        "env": {
+          "MONGODB_URI": "mongodb://127.0.0.1:27017"
+        },
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": null,
+        "nodeVersion": null,
+        "packageManager": null,
+        "packageManagerExecutable": null,
+        "packageManagerVersion": null,
+        "cleanup": {
+          "RootProcessId": 94416,
+          "Completed": true,
+          "ProcessesObserved": 3,
+          "ProcessesTerminated": 0,
+          "Failure": null
+        }
+      },
+      {
+        "source": "source-app-health",
+        "resolvedExecutable": "C:\\windows\\py.EXE",
+        "args": [
+          "app.py"
+        ],
+        "cwd": "C:\\New folder\\backend",
+        "env": {
+          "MONGODB_URI": "mongodb://127.0.0.1:27017"
+        },
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": null,
+        "nodeVersion": null,
+        "packageManager": null,
+        "packageManagerExecutable": null,
+        "packageManagerVersion": null,
+        "cleanup": {
+          "RootProcessId": 94640,
+          "Completed": true,
+          "ProcessesObserved": 3,
+          "ProcessesTerminated": 3,
+          "Failure": null
+        }
+      }
+    ]
+  }
+}

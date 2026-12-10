@@ -1,10 +1,11 @@
 # Testing report
 
-Automated pytest coverage includes registration, login, JWT protection, onboarding, roadmap generation, task completion, assessment scoring, feedback, memory CRUD, user isolation, and session comparison.
+The Flask API tests use pytest and an isolated mongomock database. Coverage includes authentication, onboarding, roadmap generation, task completion, assessments, feedback adaptation, memory CRUD and user isolation, and session comparison.
 
-Run:
+Run from the backend folder with a local unreachable MongoDB URI to ensure tests cannot connect to a configured Atlas database:
 
-```powershell
-cd backend
+```bat
+set MONGODB_URI=mongodb://127.0.0.1:1
+set MONGODB_SERVER_SELECTION_TIMEOUT_MS=100
 py -m pytest -q
 ```

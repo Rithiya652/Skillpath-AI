@@ -38,6 +38,18 @@ def auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+def onboard(client, token):
+    return client.post("/api/profile/onboarding", headers=auth(token), json={
+        "full_name": "Demo Student",
+        "career_goal": "Python Developer",
+        "preferred_domain": "Software Development",
+        "current_skill_level": "beginner",
+        "daily_study_time": "1 hour",
+        "preferred_learning_style": "practical",
+        "known_skills": "HTML",
+    })
+
+
 def test_registration_login_jwt_and_me(client):
     token = register(client)
     assert token
@@ -51,16 +63,17 @@ def test_registration_login_jwt_and_me(client):
     assert protected.status_code == 401
 
 
+def test_flask_serves_frontend_and_health(client):
+    homepage = client.get("/")
+    assert homepage.status_code == 200
+    assert b"SkillPath AI" in homepage.data
+    assert client.get("/js/app.js").status_code == 200
+    assert client.get("/api/health").get_json()["status"] == "ok"
+
+
 def test_onboarding_roadmap_and_task_completion(client):
     token = register(client)
-    profile = client.post("/api/profile/onboarding", headers=auth(token), json={
-        "full_name": "Demo Student",
-        "career_goal": "Python Developer",
-        "preferred_domain": "Software Development",
-        "current_skill_level": "beginner",
-        "daily_study_time": "2 hours",
-        "preferred_learning_style": "practical",
-    })
+    profile = onboard(client, token)
     assert profile.status_code == 201
     roadmap = client.post("/api/roadmap/generate", headers=auth(token), json={})
     assert roadmap.status_code == 200
@@ -76,6 +89,42 @@ def test_onboarding_roadmap_and_task_completion(client):
                            json={"status": "completed"})
     assert completed.status_code == 200
     assert completed.get_json()["task"]["status"] == "completed"
+
+
+def test_feedback_personalizes_assistant_and_daily_tasks(client, monkeypatch):
+    monkeypatch.setattr("agents.skillpath_agent.OPENAI_API_KEY", "")
+    token = register(client)
+    assert onboard(client, token).status_code == 201
+    assert client.post("/api/roadmap/generate", headers=auth(token), json={}).status_code == 200
+    first_feedback = client.post("/api/feedback", headers=auth(token), json={
+        "category": "Too lengthy",
+        "content": "Please make the lessons shorter.",
+    })
+    assert first_feedback.status_code == 200
+    client.post("/api/feedback", headers=auth(token), json={
+        "category": "Need additional exercises",
+        "content": "I learn by doing more practice.",
+    })
+
+    answer = client.post("/api/assistant/chat", headers=auth(token), json={
+        "message": "Explain a Python variable",
+    })
+    assert answer.status_code == 200
+    assert answer.get_json()["provider"] == "local-fallback"
+    assert "step-by-step guidance" in answer.get_json()["reply"]
+
+    generated = client.post("/api/tasks/generate", headers=auth(token), json={})
+    assert generated.status_code == 201
+    body = generated.get_json()
+    assert len(body["tasks"]) == 3
+    assert all(task["duration_minutes"] <= 15 for task in body["tasks"])
+    assert all("hands-on example" in task["description"] for task in body["tasks"])
+
+    repeated = client.post("/api/tasks/generate", headers=auth(token), json={})
+    assert repeated.status_code == 200
+    assert [task["_id"] for task in repeated.get_json()["tasks"]] == [
+        task["_id"] for task in body["tasks"]
+    ]
 
 
 def test_assessment_feedback_memory_and_user_isolation(client):
@@ -111,13 +160,33 @@ def test_assessment_feedback_memory_and_user_isolation(client):
 
 def test_demo_comparison_uses_persisted_data(client):
     token = register(client)
+    assert onboard(client, token).status_code == 201
     first = client.post("/api/demo/session", headers=auth(token), json={"session": 1})
     assert first.status_code == 200
-    client.post("/api/memory", headers=auth(token),
-                json={"key": "career_goal", "value": "Backend developer"})
+    feedback = client.post("/api/feedback", headers=auth(token), json={
+        "category": "Need more practical examples",
+        "content": "Show me real examples.",
+    })
+    assert feedback.status_code == 200
+    task = client.post("/api/tasks", headers=auth(token), json={
+        "title": "Build an example", "duration_minutes": 20,
+    })
+    task_id = task.get_json()["task"]["_id"]
+    client.put(f"/api/tasks/{task_id}", headers=auth(token),
+               json={"status": "completed"})
     fifth = client.post("/api/demo/session", headers=auth(token), json={"session": 5})
     assert fifth.status_code == 200
     comparison = client.get("/api/demo/comparison", headers=auth(token))
     assert comparison.status_code == 200
     body = comparison.get_json()["comparison"]
-    assert body["session_5"]["memory_count"] >= body["session_1"]["memory_count"]
+    assert body["session_5"]["feedback_count"] > body["session_1"]["feedback_count"]
+    assert body["session_5"]["completed_tasks"] > body["session_1"]["completed_tasks"]
+    assert any("Practice activities:" in change for change in body["changes_applied"])
+
+
+def test_demo_requires_both_session_numbers_and_rejects_invalid_values(client):
+    token = register(client)
+    invalid = client.post("/api/demo/session", headers=auth(token), json={"session": 3})
+    assert invalid.status_code == 400
+    incomplete = client.get("/api/demo/comparison", headers=auth(token))
+    assert incomplete.get_json()["comparison"] is None

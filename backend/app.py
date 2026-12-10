@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -197,13 +198,20 @@ def assistant_chat():
     if len(message) > 4000:
         return jsonify({"error": "Message is too long"}), 400
     profile = database.student_profiles.find_one({"user_id": request_user_id()})
-    reply = agent.chat(request_user_id(), message, serialize(profile))
+    response = agent.chat_with_metadata(
+        request_user_id(), message, serialize(profile)
+    )
     now = utcnow()
     conversation = database.conversations.find_one({
         "user_id": request_user_id(), "session_id": data.get("session_id", "default")
     })
     turn = {"role": "user", "content": message, "timestamp": now}
-    assistant_turn = {"role": "assistant", "content": reply, "timestamp": utcnow()}
+    assistant_turn = {
+        "role": "assistant",
+        "content": response["reply"],
+        "provider": response["provider"],
+        "timestamp": utcnow(),
+    }
     if conversation:
         database.conversations.update_one(
             {"_id": conversation["_id"]},
@@ -218,7 +226,7 @@ def assistant_chat():
             "created_at": now,
             "updated_at": now,
         })
-    return jsonify({"reply": reply})
+    return jsonify(response)
 
 
 @app.route("/api/assistant/history")
@@ -241,7 +249,12 @@ def generate():
     assessment = database.assessment_results.find_one(
         {"user_id": request_user_id()}, sort=[("created_at", -1)]
     )
-    roadmap = generate_roadmap(serialize(profile), serialize(assessment))
+    feedback = list(database.feedback.find(
+        {"user_id": request_user_id()}
+    ).sort("created_at", -1).limit(10))
+    roadmap = generate_roadmap(
+        serialize(profile), serialize(assessment), serialize(feedback)
+    )
     now = utcnow()
     existing = database.learning_roadmaps.find_one({"user_id": request_user_id()})
     if existing:
@@ -287,22 +300,146 @@ def get_tasks():
     return jsonify({"tasks": serialize(tasks)})
 
 
+@app.route("/api/tasks/generate", methods=["POST"])
+@auth_required
+def generate_daily_tasks():
+    profile = database.student_profiles.find_one({"user_id": request_user_id()})
+    roadmap_record = database.learning_roadmaps.find_one(
+        {"user_id": request_user_id()}
+    )
+    if not profile:
+        return jsonify({"error": "Complete onboarding first"}), 400
+    if not roadmap_record:
+        return jsonify({"error": "Generate a roadmap first"}), 400
+
+    today = utcnow().date().isoformat()
+    existing = list(database.daily_tasks.find({
+        "user_id": request_user_id(),
+        "source": "roadmap",
+        "scheduled_for": today,
+    }).sort("created_at", 1))
+    if existing:
+        return jsonify({
+            "tasks": serialize(existing),
+            "message": "Today's roadmap tasks are already generated.",
+        })
+
+    feedback = list(database.feedback.find(
+        {"user_id": request_user_id()}
+    ).sort("created_at", -1).limit(10))
+    categories = {item.get("category") for item in feedback}
+    preference = database.user_memories.find_one({
+        "user_id": request_user_id(),
+        "key": "practice_preference",
+    })
+    wants_practice = bool(preference) or bool(categories.intersection({
+        "Need more practical examples", "Need additional exercises",
+    }))
+    prefers_short = bool(categories.intersection({
+        "Too lengthy", "Need simpler explanations", "Too difficult",
+    }))
+    needs_easier = "Too difficult" in categories
+    adaptations = []
+    if prefers_short:
+        adaptations.append("shorter activities")
+    if wants_practice:
+        adaptations.append("additional hands-on practice")
+    if needs_easier:
+        adaptations.append("beginner-friendly steps")
+
+    time_value = str(profile.get("daily_study_time", "30 minutes")).lower()
+    amount = re.search(r"\d+", time_value)
+    available_minutes = int(amount.group()) if amount else 30
+    if "hour" in time_value:
+        available_minutes *= 60
+    available_minutes = max(10, min(available_minutes, 240))
+    task_count = 3 if wants_practice else 2
+    if available_minutes < 20:
+        task_count = 1
+    duration = max(5, available_minutes // task_count)
+    if prefers_short:
+        duration = min(duration, 15)
+
+    roadmap = roadmap_record.get("roadmap", {})
+    stages = roadmap.get("stages", [])
+    stage = stages[0] if stages else {}
+    assessment = database.assessment_results.find_one(
+        {"user_id": request_user_id()}, sort=[("created_at", -1)]
+    )
+    topics = (assessment or {}).get("weak_areas", [])[:2]
+    topics.extend(stage.get("topics", []))
+    topics = list(dict.fromkeys(topic for topic in topics if topic))
+    if not topics:
+        topics = ["Review a key concept from your learning roadmap"]
+
+    now = utcnow()
+    tasks = []
+    for index in range(task_count):
+        topic = topics[index % len(topics)]
+        if topic in (assessment or {}).get("weak_areas", []):
+            title = f"Reinforce {topic}"
+        elif wants_practice:
+            title = f"Practice {topic}"
+        else:
+            title = f"Learn {topic}"
+        detail = f"Spend about {duration} minutes working on {topic.lower()}."
+        if wants_practice:
+            detail += " Use a hands-on example and try one variation yourself."
+        if needs_easier:
+            detail += " Complete one small step at a time before increasing difficulty."
+        task = {
+            "user_id": request_user_id(),
+            "title": title,
+            "description": detail,
+            "learning_objective": topic,
+            "duration_minutes": duration,
+            "difficulty": "beginner" if needs_easier else profile.get(
+                "current_skill_level", "beginner"
+            ),
+            "stage": stage.get("title", "Fundamentals"),
+            "status": "todo",
+            "reason": "",
+            "source": "roadmap",
+            "scheduled_for": today,
+            "adaptations": adaptations,
+            "created_at": now,
+            "updated_at": now,
+        }
+        task["_id"] = database.daily_tasks.insert_one(task).inserted_id
+        tasks.append(task)
+    message = (
+        "Today's tasks are personalized from your roadmap"
+        + (f" with {', '.join(adaptations)}." if adaptations else ".")
+    )
+    return jsonify({"tasks": serialize(tasks), "message": message}), 201
+
+
 @app.route("/api/tasks", methods=["POST"])
 @auth_required
 def create_task():
     data = request.get_json(silent=True) or {}
-    if not (data.get("title") or "").strip():
+    title = data.get("title")
+    if not isinstance(title, str) or not title.strip():
         return jsonify({"error": "Task title is required"}), 400
     now = utcnow()
+    try:
+        duration_minutes = int(data.get("duration_minutes", 20))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Task duration must be a whole number"}), 400
+    if not 1 <= duration_minutes <= 480:
+        return jsonify({"error": "Task duration must be between 1 and 480 minutes"}), 400
+    status = data.get("status", "todo")
+    if status not in {"todo", "started", "completed", "postponed", "skipped"}:
+        return jsonify({"error": "Invalid task status"}), 400
     task = {
         "user_id": request_user_id(),
-        "title": data["title"].strip(),
+        "title": title.strip(),
         "description": data.get("description", ""),
         "learning_objective": data.get("learning_objective", ""),
-        "duration_minutes": int(data.get("duration_minutes", 20)),
+        "duration_minutes": duration_minutes,
         "difficulty": data.get("difficulty", "beginner"),
         "stage": data.get("stage", "Fundamentals"),
-        "status": data.get("status", "todo"),
+        "status": status,
         "reason": "",
         "created_at": now,
         "updated_at": now,
@@ -319,6 +456,11 @@ def update_task(task_id):
     status = data.get("status")
     if status and status not in allowed_statuses:
         return jsonify({"error": "Invalid task status"}), 400
+    reason = data.get("reason", "")
+    if status == "skipped" and (not isinstance(reason, str) or not reason.strip()):
+        return jsonify({"error": "A reason is required when skipping a task"}), 400
+    if not ObjectId.is_valid(task_id):
+        return jsonify({"error": "Task not found"}), 404
     updates = {key: value for key, value in data.items()
                if key in ("status", "reason", "description")}
     updates["updated_at"] = utcnow()
@@ -338,6 +480,8 @@ def update_task(task_id):
 @app.route("/api/tasks/<task_id>", methods=["DELETE"])
 @auth_required
 def delete_task(task_id):
+    if not ObjectId.is_valid(task_id):
+        return jsonify({"error": "Task not found"}), 404
     result = database.daily_tasks.delete_one(
         {"_id": ObjectId(task_id), "user_id": request_user_id()}
     )
@@ -420,9 +564,13 @@ def assessment_results():
 @auth_required
 def submit_feedback():
     data = request.get_json(silent=True) or {}
-    category = data.get("category")
-    content = (data.get("content") or "").strip()
-    if not category or not content:
+    category_value = data.get("category")
+    content_value = data.get("content")
+    if not isinstance(category_value, str) or not isinstance(content_value, str):
+        return jsonify({"error": "Feedback category and content are required"}), 400
+    category = category_value.strip()
+    content = content_value.strip()
+    if not category or not content or len(category) > 80 or len(content) > 2000:
         return jsonify({"error": "Feedback category and content are required"}), 400
     now = utcnow()
     feedback = {
@@ -436,17 +584,33 @@ def submit_feedback():
     }
     feedback["_id"] = database.feedback.insert_one(feedback).inserted_id
     preference = None
-    if category in ("Too lengthy", "Need simpler explanations"):
+    adaptations = []
+    if category == "Too lengthy":
         preference = "short, step-by-step explanations"
+        memories.create(request_user_id(), "response_style",
+                        "brief explanations with step-by-step guidance", "feedback")
+        adaptations.append("Future explanations will be shorter and step-by-step.")
+    elif category == "Need simpler explanations":
+        preference = "short, step-by-step explanations"
+        memories.create(request_user_id(), "response_style",
+                        "simple explanations in small steps", "feedback")
+        adaptations.append("Future explanations will use simpler, smaller steps.")
     elif category in ("Need more practical examples", "Need additional exercises"):
         preference = "more examples and practice exercises"
+        memories.create(request_user_id(), "practice_preference",
+                        "include practical examples and extra exercises", "feedback")
+        adaptations.append("Future learning activities will include more hands-on practice.")
     elif category == "Too difficult":
         preference = "smaller steps and simpler difficulty"
+        memories.create(request_user_id(), "difficulty_preference",
+                        "break concepts into easier steps", "feedback")
+        adaptations.append("Future tasks will use smaller steps and beginner-friendly difficulty.")
     if preference:
         memories.create(request_user_id(), "feedback_preference",
                         preference, "feedback")
     return jsonify({"feedback": serialize(feedback),
-                    "memory_updated": preference is not None})
+                    "memory_updated": preference is not None,
+                    "adaptations": adaptations})
 
 
 @app.route("/api/feedback/history")
@@ -484,6 +648,8 @@ def memory_update(memory_id):
     value = data.get("value")
     if not value:
         return jsonify({"error": "Value is required"}), 400
+    if not ObjectId.is_valid(memory_id):
+        return jsonify({"error": "Memory not found"}), 404
     memory = memories.update(request_user_id(), memory_id, value)
     if not memory:
         return jsonify({"error": "Memory not found"}), 404
@@ -493,6 +659,8 @@ def memory_update(memory_id):
 @app.route("/api/memory/<memory_id>", methods=["DELETE"])
 @auth_required
 def memory_delete(memory_id):
+    if not ObjectId.is_valid(memory_id):
+        return jsonify({"error": "Memory not found"}), 404
     deleted = memories.delete(request_user_id(), memory_id)
     if not deleted:
         return jsonify({"error": "Memory not found"}), 404
@@ -503,7 +671,14 @@ def memory_delete(memory_id):
 @auth_required
 def demo_session():
     data = request.get_json(silent=True) or {}
-    session_number = int(data.get("session", 1))
+    if isinstance(data.get("session"), bool):
+        return jsonify({"error": "Session must be 1 or 5"}), 400
+    try:
+        session_number = int(data.get("session", 1))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Session must be 1 or 5"}), 400
+    if session_number not in (1, 5):
+        return jsonify({"error": "Session must be 1 or 5"}), 400
     now = utcnow()
     profile = database.student_profiles.find_one({"user_id": request_user_id()})
     latest = database.assessment_results.find_one(
@@ -513,16 +688,45 @@ def demo_session():
     completed = database.daily_tasks.count_documents(
         {"user_id": request_user_id(), "status": "completed"}
     )
+    total_tasks = database.daily_tasks.count_documents(
+        {"user_id": request_user_id()}
+    )
+    memory_records = list(database.user_memories.find(
+        {"user_id": request_user_id()}
+    ).sort("updated_at", -1))
+    feedback_records = list(database.feedback.find(
+        {"user_id": request_user_id()}
+    ).sort("created_at", -1).limit(10))
     record = {
         "user_id": request_user_id(),
         "session_number": session_number,
         "profile_at_session": serialize(profile),
         "memory_count": memory_count,
+        "memories": [
+            {"key": item["key"], "value": item["value"],
+             "category": item.get("category", "preference")}
+            for item in memory_records
+        ],
+        "feedback_count": database.feedback.count_documents(
+            {"user_id": request_user_id()}
+        ),
+        "feedback": [
+            {"category": item.get("category"), "content": item.get("content")}
+            for item in feedback_records
+        ],
         "completed_tasks": completed,
+        "total_tasks": total_tasks,
         "latest_assessment": serialize(latest),
-        "created_at": now,
+        "updated_at": now,
     }
-    record["_id"] = database.session_history.insert_one(record).inserted_id
+    database.session_history.update_one(
+        {"user_id": request_user_id(), "session_number": session_number},
+        {"$set": record, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    record = database.session_history.find_one({
+        "user_id": request_user_id(), "session_number": session_number,
+    })
     return jsonify({"session": serialize(record)})
 
 
@@ -537,29 +741,79 @@ def demo_sessions():
 @app.route("/api/demo/comparison")
 @auth_required
 def demo_comparison():
-    sessions = list(database.session_history.find({"user_id": request_user_id()})
-                    .sort("session_number", 1))
-    if not sessions:
-        return jsonify({"comparison": None,
-                        "message": "Create at least one demo session"})
-    first = sessions[0]
-    last = sessions[-1]
+    first = database.session_history.find_one({
+        "user_id": request_user_id(), "session_number": 1,
+    })
+    last = database.session_history.find_one({
+        "user_id": request_user_id(), "session_number": 5,
+    })
+    if not first or not last:
+        return jsonify({
+            "comparison": None,
+            "message": "Capture both Session 1 and Session 5 to compare learning progress.",
+        })
+
+    first_memories = {
+        item["key"]: item["value"] for item in first.get("memories", [])
+    }
+    last_memories = {
+        item["key"]: item["value"] for item in last.get("memories", [])
+    }
+    labels = {
+        "feedback_preference": "Assistant response preferences",
+        "response_style": "Explanation style",
+        "practice_preference": "Practice activities",
+        "difficulty_preference": "Task difficulty",
+        "weak_areas": "Assessment focus",
+    }
+    changes_applied = [
+        f"{labels[key]}: {last_memories[key]}"
+        for key in labels
+        if last_memories.get(key) and first_memories.get(key) != last_memories[key]
+    ]
+    first_feedback = {
+        item.get("content") for item in first.get("feedback", [])
+    }
+    new_feedback = [
+        item for item in last.get("feedback", [])
+        if item.get("content") not in first_feedback
+    ]
+    if not changes_applied:
+        changes_applied.append(
+            "No new feedback preference was recorded between these snapshots."
+        )
+
+    def summary(record):
+        assessment = record.get("latest_assessment") or {}
+        return {
+            "memory_count": record.get("memory_count", 0),
+            "completed_tasks": record.get("completed_tasks", 0),
+            "total_tasks": record.get("total_tasks", 0),
+            "feedback_count": record.get("feedback_count", 0),
+            "feedback": record.get("feedback", []),
+            "assessment": assessment,
+            "assessment_score": assessment.get("score"),
+            "memories": record.get("memories", []),
+        }
+
+    change_phrases = [
+        "Session 5 includes "
+        f"{last.get('memory_count', 0)} saved memories and "
+        f"{last.get('completed_tasks', 0)} completed tasks."
+    ]
+    if new_feedback:
+        change_phrases.append(
+            f"{len(new_feedback)} new feedback item(s) informed later guidance."
+        )
+    if last.get("latest_assessment"):
+        change_phrases.append(
+            f"The latest assessment score is {last['latest_assessment'].get('score', 0)}%."
+        )
     comparison = {
-        "session_1": {
-            "memory_count": first.get("memory_count", 0),
-            "completed_tasks": first.get("completed_tasks", 0),
-            "assessment": first.get("latest_assessment"),
-        },
-        "session_5": {
-            "memory_count": last.get("memory_count", 0),
-            "completed_tasks": last.get("completed_tasks", 0),
-            "assessment": last.get("latest_assessment"),
-        },
-        "what_changed": (
-            f"The assistant has {last.get('memory_count', 0)} saved memories and "
-            f"{last.get('completed_tasks', 0)} completed tasks, so later guidance "
-            "can reference established goals, preferences, weak areas, and progress."
-        ),
+        "session_1": summary(first),
+        "session_5": summary(last),
+        "changes_applied": changes_applied,
+        "what_changed": " ".join(change_phrases),
     }
     return jsonify({"comparison": comparison})
 

@@ -1,0 +1,33 @@
+{
+  "generatedAt": "2026-12-10T09:32:00Z",
+  "generatedOnPlatform": "win32",
+  "projectType": "webapp",
+  "setup": [],
+  "assertions": [
+    {
+      "name": "backend-tests",
+      "kind": "process",
+      "command": "py",
+      "args": ["-m", "pytest", "-q"],
+      "env": {
+        "MONGODB_URI": "mongodb://127.0.0.1:27017"
+      },
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 180
+    },
+    {
+      "name": "source-app-health",
+      "kind": "http-probe",
+      "startCommand": "py",
+      "startArgs": ["app.py"],
+      "env": {
+        "MONGODB_URI": "mongodb://127.0.0.1:27017"
+      },
+      "url": "http://127.0.0.1:5000/api/health",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 120
+    }
+  ]
+}
