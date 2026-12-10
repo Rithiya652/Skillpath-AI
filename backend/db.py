@@ -12,7 +12,7 @@ def utcnow():
 
 
 try:
-    client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=500)
+    client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=8000)
     client.admin.command("ping")
     database = client[MONGODB_DB]
     using_mongomock = False

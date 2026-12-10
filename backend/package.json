@@ -1,0 +1,7 @@
+{
+  "name": "skillpath-ai-backend",
+  "private": true,
+  "scripts": {
+    "start": "py app.py"
+  }
+}
