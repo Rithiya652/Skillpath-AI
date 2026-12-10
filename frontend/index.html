@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SkillPath AI personal learning and placement sidekick">
+  <title>SkillPath AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="topbar">
+    <button class="brand" data-view="landing" aria-label="SkillPath home">
+      <span class="brand-mark">S</span><span>SkillPath <b>AI</b></span>
+    </button>
+    <div id="publicActions" class="nav-actions">
+      <button class="btn ghost" data-view="login">Log in</button>
+      <button class="btn primary" data-view="register">Get started</button>
+    </div>
+    <div id="appActions" class="nav-actions hidden">
+      <span id="navName"></span>
+      <button id="logoutBtn" class="btn ghost">Log out</button>
+    </div>
+  </nav>
+
+  <main id="landingView" class="view">
+    <section class="hero">
+      <div>
+        <span class="eyebrow">AI LEARNING SIDEKICK</span>
+        <h1>From "what should I learn?"<br><em>to a clear path forward.</em></h1>
+        <p>SkillPath AI understands your goals, builds a personal roadmap, remembers your progress, and adapts with every session.</p>
+        <div class="hero-actions">
+          <button class="btn primary large" data-view="register">Build my learning path</button>
+          <button class="btn ghost large" data-view="login">I already have an account</button>
+        </div>
+      </div>
+      <div class="hero-card">
+        <div class="mini-progress">
+          <span>Today’s progress</span><strong id="heroProgress">0%</strong>
+        </div>
+        <div class="progress-track"><div id="heroProgressBar"></div></div>
+        <h3>Python Developer</h3>
+        <div class="stage active"><span>1</span><div><b>Python Fundamentals</b><small>Variables • Loops • Functions</small></div></div>
+        <div class="stage"><span>2</span><div><b>Database Management</b><small>SQL • MongoDB</small></div></div>
+        <div class="stage"><span>3</span><div><b>Backend Development</b><small>Flask • REST APIs</small></div></div>
+      </div>
+    </section>
+    <section class="feature-grid">
+      <article><span>01</span><h3>Ask first</h3><p>The sidekick gathers missing context before assuming.</p></article>
+      <article><span>02</span><h3>Guide step by step</h3><p>Large goals become clear stages and daily actions.</p></article>
+      <article><span>03</span><h3>Learn from feedback</h3><p>Preferences and weak areas persist across sessions.</p></article>
+    </section>
+  </main>
+
+  <main id="authView" class="view hidden centered">
+    <form id="authForm" class="panel auth-panel">
+      <span class="eyebrow" id="authEyebrow">WELCOME BACK</span>
+      <h2 id="authTitle">Log in to your path</h2>
+      <div id="registerFields" class="hidden">
+        <label>Full name<input id="fullName" autocomplete="name"></label>
+      </div>
+      <label>Email<input id="email" type="email" autocomplete="email" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <p id="authError" class="error"></p>
+      <button class="btn primary large full" type="submit" id="authSubmit">Log in</button>
+      <button type="button" class="text-btn" id="authSwitch">New here? Create an account</button>
+    </form>
+  </main>
+
+  <main id="appView" class="view hidden app-shell">
+    <aside class="sidebar">
+      <button class="side-link active" data-app="dashboard">Overview</button>
+      <button class="side-link" data-app="assistant">AI Assistant</button>
+      <button class="side-link" data-app="roadmap">Roadmap</button>
+      <button class="side-link" data-app="tasks">Daily Tasks</button>
+      <button class="side-link" data-app="assessment">Assessment</button>
+      <button class="side-link" data-app="memory">My Memory</button>
+      <button class="side-link" data-app="feedback">Feedback</button>
+      <button class="side-link" data-app="demo">Session Demo</button>
+    </aside>
+    <section class="workspace">
+      <div id="dashboardPage" class="app-page">
+        <header class="page-header"><div><span class="eyebrow">OVERVIEW</span><h2 id="welcomeTitle">Good to see you</h2></div></header>
+        <div id="onboardingBanner" class="banner hidden">Complete your learning profile to unlock a personalized roadmap. <button class="btn primary" data-app="onboarding">Start onboarding</button></div>
+        <div class="stat-grid">
+          <article><span>Completed tasks</span><strong id="completedCount">0</strong></article>
+          <article><span>Saved memories</span><strong id="memoryCount">0</strong></article>
+          <article><span>Latest assessment</span><strong id="latestScore">—</strong></article>
+        </div>
+        <div class="panel"><h3>Continue learning</h3><div id="dashboardTasks"></div></div>
+      </div>
+
+      <div id="onboardingPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">ONBOARDING</span><h2>Tell me about your goals</h2></div></header>
+        <form id="onboardingForm" class="panel form-grid">
+          <label>Full name<input name="full_name" required></label>
+          <label>Qualification<select name="educational_qualification"><option>High school</option><option>Diploma</option><option>Bachelor's</option><option>Master's</option></select></label>
+          <label>Career goal<input name="career_goal" placeholder="Python developer" required></label>
+          <label>Preferred domain<select name="preferred_domain"><option>Software Development</option><option>Data Science</option><option>Web Development</option><option>Cybersecurity</option></select></label>
+          <label>Known languages<input name="programming_languages" placeholder="Python, Java"></label>
+          <label>Existing skills<input name="existing_skills" placeholder="HTML, SQL"></label>
+          <label>Current level<select name="current_skill_level"><option>beginner</option><option>intermediate</option><option>advanced</option></select></label>
+          <label>Daily study time<select name="daily_study_time"><option>1 hour</option><option>2 hours</option><option>3 hours</option><option>4+ hours</option></select></label>
+          <label>Target period<input name="target_period" placeholder="6 months"></label>
+          <label>Learning style<select name="preferred_learning_style"><option>balanced</option><option>visual</option><option>practical</option><option>theory-first</option></select></label>
+          <label>Learning difficulties<input name="difficulties" placeholder="Loops, exam anxiety"></label>
+          <label>Placement needs<textarea name="placement_requirements" placeholder="DSA, mock interviews, aptitude"></textarea></label>
+          <button class="btn primary" type="submit">Save profile</button>
+        </form>
+      </div>
+
+      <div id="assistantPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">SIDEKICK</span><h2>AI Assistant</h2></div></header>
+        <div class="chat-layout">
+          <div id="chatMessages" class="chat-messages"></div>
+          <form id="chatForm" class="chat-form"><input id="chatInput" placeholder="Ask for an explanation or your next step..." required><button class="btn primary">Send</button></form>
+        </div>
+      </div>
+
+      <div id="roadmapPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">PERSONAL PLAN</span><h2>Learning roadmap</h2></div><button id="generateRoadmap" class="btn primary">Generate / refresh</button></header>
+        <div id="roadmapContent" class="roadmap"></div>
+      </div>
+
+      <div id="tasksPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">DAILY ACTIONS</span><h2>Learning tasks</h2></div><button id="addTask" class="btn primary">Add task</button></header>
+        <div id="taskList" class="task-list"></div>
+      </div>
+
+      <div id="assessmentPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">SKILL CHECK</span><h2>Programming assessment</h2></div></header>
+        <div id="assessmentContent" class="panel"></div>
+      </div>
+
+      <div id="memoryPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">LONG-TERM MEMORY</span><h2>What SkillPath remembers</h2></div><button id="addMemory" class="btn primary">Add memory</button></header>
+        <div id="memoryList" class="memory-list"></div>
+      </div>
+
+      <div id="feedbackPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">ADAPTATION</span><h2>Learning feedback</h2></div></header>
+        <form id="feedbackForm" class="panel form-grid">
+          <label>Feedback<select name="category"><option>Very helpful</option><option>Helpful</option><option>Too difficult</option><option>Too lengthy</option><option>Need simpler explanations</option><option>Need more practical examples</option><option>Need additional exercises</option></select></label>
+          <label>Details<textarea name="content" required placeholder="What would improve this learning step?"></textarea></label>
+          <label>Related topic<input name="topic" placeholder="Python loops"></label>
+          <button class="btn primary" type="submit">Save feedback</button>
+        </form>
+        <div id="feedbackHistory" class="history-list"></div>
+      </div>
+
+      <div id="demoPage" class="app-page hidden">
+        <header class="page-header"><div><span class="eyebrow">BEHAVIOR DEMONSTRATION</span><h2>Session 1 vs Session 5</h2></div></header>
+        <div class="demo-actions"><button class="btn ghost" data-session="1">Capture Session 1</button><button class="btn primary" data-session="5">Capture Session 5</button></div>
+        <div id="comparison" class="comparison"></div>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>
