@@ -192,19 +192,27 @@ def update_profile():
 @auth_required
 def assistant_chat():
     data = request.get_json(silent=True) or {}
-    message = (data.get("message") or "").strip()
+    message_value = data.get("message")
+    if not isinstance(message_value, str):
+        return jsonify({"error": "Message is required"}), 400
+    message = message_value.strip()
     if not message:
         return jsonify({"error": "Message is required"}), 400
     if len(message) > 4000:
         return jsonify({"error": "Message is too long"}), 400
+    session_id = data.get("session_id", "default")
+    if not isinstance(session_id, str) or not session_id.strip():
+        return jsonify({"error": "A valid session_id is required"}), 400
+    session_id = session_id.strip()[:100]
     profile = database.student_profiles.find_one({"user_id": request_user_id()})
+    conversation = database.conversations.find_one({
+        "user_id": request_user_id(), "session_id": session_id
+    })
+    history = conversation["turns"] if conversation else []
     response = agent.chat_with_metadata(
-        request_user_id(), message, serialize(profile)
+        request_user_id(), message, serialize(profile), history
     )
     now = utcnow()
-    conversation = database.conversations.find_one({
-        "user_id": request_user_id(), "session_id": data.get("session_id", "default")
-    })
     turn = {"role": "user", "content": message, "timestamp": now}
     assistant_turn = {
         "role": "assistant",
@@ -221,7 +229,7 @@ def assistant_chat():
     else:
         database.conversations.insert_one({
             "user_id": request_user_id(),
-            "session_id": data.get("session_id", "default"),
+            "session_id": session_id,
             "turns": [turn, assistant_turn],
             "created_at": now,
             "updated_at": now,
@@ -232,7 +240,7 @@ def assistant_chat():
 @app.route("/api/assistant/history")
 @auth_required
 def assistant_history():
-    session_id = request.args.get("session_id", "default")
+    session_id = request.args.get("session_id", "default").strip()[:100]
     conversation = database.conversations.find_one({
         "user_id": request_user_id(), "session_id": session_id
     })
@@ -251,7 +259,7 @@ def generate():
     )
     feedback = list(database.feedback.find(
         {"user_id": request_user_id()}
-    ).sort("created_at", -1).limit(10))
+    ).sort("created_at", -1).limit(50))
     roadmap = generate_roadmap(
         serialize(profile), serialize(assessment), serialize(feedback)
     )
@@ -329,13 +337,21 @@ def generate_daily_tasks():
         "user_id": request_user_id(),
         "key": "practice_preference",
     })
+    response_style = database.user_memories.find_one({
+        "user_id": request_user_id(),
+        "key": "response_style",
+    })
+    difficulty_preference = database.user_memories.find_one({
+        "user_id": request_user_id(),
+        "key": "difficulty_preference",
+    })
     wants_practice = bool(preference) or bool(categories.intersection({
         "Need more practical examples", "Need additional exercises",
     }))
-    prefers_short = bool(categories.intersection({
+    prefers_short = bool(response_style) or bool(categories.intersection({
         "Too lengthy", "Need simpler explanations", "Too difficult",
     }))
-    needs_easier = "Too difficult" in categories
+    needs_easier = bool(difficulty_preference) or "Too difficult" in categories
     adaptations = []
     if prefers_short:
         adaptations.append("shorter activities")
@@ -642,8 +658,12 @@ def submit_feedback():
         return jsonify({"error": "Feedback category and content are required"}), 400
     category = category_value.strip()
     content = content_value.strip()
-    if not category or not content or len(category) > 80 or len(content) > 2000:
+    if not category or not content:
         return jsonify({"error": "Feedback category and content are required"}), 400
+    if len(category) > 80:
+        return jsonify({"error": "Feedback category must be 80 characters or fewer"}), 400
+    if len(content) > 2000:
+        return jsonify({"error": "Feedback must be 2000 characters or fewer"}), 400
     now = utcnow()
     feedback = {
         "user_id": request_user_id(),

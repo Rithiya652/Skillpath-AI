@@ -27,7 +27,9 @@ except (ServerSelectionTimeoutError, Exception):
 def init_indexes():
     database.users.create_index("email", unique=True)
     database.student_profiles.create_index("user_id", unique=True)
-    database.conversations.create_index([("user_id", 1), ("created_at", -1)])
+    database.conversations.create_index(
+        [("user_id", 1), ("session_id", 1)], unique=True
+    )
     database.daily_tasks.create_index([("user_id", 1), ("status", 1)])
     database.assessment_results.create_index([("user_id", 1), ("created_at", -1)])
     database.feedback.create_index([("user_id", 1), ("created_at", -1)])

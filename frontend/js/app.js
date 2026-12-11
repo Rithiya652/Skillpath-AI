@@ -3,6 +3,11 @@ let token = localStorage.getItem("skillpath_token");
 let authMode = "login";
 let currentProfile = null;
 let assessmentChart = null;
+let chatSessionId = sessionStorage.getItem("skillpath_chat_session");
+if (!chatSessionId) {
+  chatSessionId = crypto.randomUUID();
+  sessionStorage.setItem("skillpath_chat_session", chatSessionId);
+}
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -17,6 +22,7 @@ async function api(path, options = {}) {
       token = null;
       localStorage.removeItem("skillpath_token");
       localStorage.removeItem("skillpath_user");
+      sessionStorage.removeItem("skillpath_chat_session");
       $("#publicActions").classList.remove("hidden");
       $("#appActions").classList.add("hidden");
       showView("login");
@@ -80,6 +86,7 @@ $("#logoutBtn").addEventListener("click", async () => {
   token = null;
   localStorage.removeItem("skillpath_token");
   localStorage.removeItem("skillpath_user");
+  sessionStorage.removeItem("skillpath_chat_session");
   showView("landing");
   $("#publicActions").classList.remove("hidden");
   $("#appActions").classList.add("hidden");
@@ -201,7 +208,7 @@ $("#onboardingForm").addEventListener("submit", async (event) => {
 
 async function loadChat() {
   try {
-    const data = await api("/assistant/history");
+    const data = await api(`/assistant/history?session_id=${encodeURIComponent(chatSessionId)}`);
     $("#chatMessages").innerHTML = data.history.map((turn) => {
       const provider = turn.provider ? `<small class="provider-label">${providerLabel(turn.provider)}</small>` : "";
       return `<div class="message ${turn.role}">${escapeHtml(turn.content)}${provider}</div>`;
@@ -222,7 +229,10 @@ $("#chatForm").addEventListener("submit", async (event) => {
   $("#chatMessages").insertAdjacentHTML("beforeend", `<div class="message user">${escapeHtml(message)}</div>`);
   input.value = "";
   try {
-    const data = await api("/assistant/chat", {method: "POST", body: JSON.stringify({message})});
+    const data = await api("/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({message, session_id: chatSessionId}),
+    });
     $("#chatMessages").insertAdjacentHTML("beforeend", `<div class="message assistant">${escapeHtml(data.reply)}<small class="provider-label">${providerLabel(data.provider)}</small></div>`);
     $("#assistantProviderStatus").textContent = data.provider === "openai"
       ? "This response came from OpenAI."

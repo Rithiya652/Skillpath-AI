@@ -47,7 +47,9 @@ class MemoryStore:
         matches = []
         for memory in memories:
             text = f"{memory['key']} {memory['value']}".lower()
-            if memory.get("category") in {"goal", "preference", "feedback", "skill"}:
+            if memory.get("category") in {
+                "goal", "preference", "feedback", "skill", "progress"
+            }:
                 persistent.append(memory)
             elif not words or any(word in text for word in words):
                 matches.append(memory)

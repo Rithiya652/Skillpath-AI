@@ -130,6 +130,101 @@ def test_feedback_personalizes_assistant_and_daily_tasks(client, monkeypatch):
     ]
 
 
+def test_assistant_uses_session_history_and_starts_requested_topic(client, monkeypatch):
+    monkeypatch.setattr("agents.skillpath_agent.OPENAI_API_KEY", "")
+    token = register(client)
+    assert onboard(client, token).status_code == 201
+    session_id = "python-flask-conversation"
+
+    first = client.post("/api/assistant/chat", headers=auth(token), json={
+        "session_id": session_id,
+        "message": "I want to become a Python Flask Developer.",
+    })
+    assert first.status_code == 200
+    assert "Python Flask Developer" in first.get_json()["reply"]
+
+    second = client.post("/api/assistant/chat", headers=auth(token), json={
+        "session_id": session_id,
+        "message": "I know Python basics but I am a beginner in Flask.",
+    })
+    assert second.status_code == 200
+    assert "Python basics" in second.get_json()["reply"]
+    assert "Flask" in second.get_json()["reply"]
+
+    third = client.post("/api/assistant/chat", headers=auth(token), json={
+        "session_id": session_id,
+        "message": "Yes, start Stage 1.",
+    })
+    assert third.status_code == 200
+    reply = third.get_json()["reply"]
+    assert "begin Stage 1" in reply
+    assert "variables" in reply.lower()
+    assert "Exercise:" in reply
+    assert reply != first.get_json()["reply"]
+
+    history = client.get(
+        "/api/assistant/history",
+        headers=auth(token),
+        query_string={"session_id": session_id},
+    )
+    assert history.status_code == 200
+    assert len(history.get_json()["history"]) == 6
+
+    memories = client.get("/api/memory", headers=auth(token)).get_json()["memories"]
+    saved = {memory["key"]: memory["value"] for memory in memories}
+    assert saved["career_goal"] == "Python Flask Developer"
+    assert "python basics" in saved["known_skills"].lower()
+    assert saved["learning_progress"] == "Stage 1 in progress"
+    assert saved["current_topic"] == "Python fundamentals: variables and types"
+
+
+def test_assistant_openai_mode_receives_history_and_learner_state(client, monkeypatch):
+    captured = {}
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return type("Response", (), {
+                "choices": [
+                    type("Choice", (), {
+                        "message": type("Message", (), {
+                            "content": "Use a Flask route for this lesson."
+                        })()
+                    })()
+                ]
+            })()
+
+    class FakeOpenAI:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+            self.chat = type("Chat", (), {
+                "completions": FakeCompletions()
+            })()
+
+    monkeypatch.setattr("agents.skillpath_agent.OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("agents.skillpath_agent.OPENAI_MODEL", "test-model")
+    monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
+    token = register(client)
+    assert onboard(client, token).status_code == 201
+
+    client.post("/api/assistant/chat", headers=auth(token), json={
+        "session_id": "openai-session",
+        "message": "I know Python basics but I am a beginner in Flask.",
+    })
+    answer = client.post("/api/assistant/chat", headers=auth(token), json={
+        "session_id": "openai-session",
+        "message": "Teach me Flask routes.",
+    })
+
+    assert answer.status_code == 200
+    assert answer.get_json()["provider"] == "openai"
+    assert captured["model"] == "test-model"
+    assert captured["messages"][1]["role"] == "user"
+    assert "beginner in Flask" in captured["messages"][1]["content"]
+    assert captured["messages"][2]["role"] == "assistant"
+    assert captured["messages"][3]["content"] == "Teach me Flask routes."
+
+
 def test_assessment_feedback_memory_and_user_isolation(client):
     token = register(client)
     start = client.post("/api/assessment/start", headers=auth(token), json={})
